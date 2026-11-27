@@ -73,7 +73,7 @@ Limitations: without parts or *Save as HLS*, the runs are exported into a single
 - Runs on Debian 13 (trixie) instead of Debian 12, with the security updates published since the base image applied at build time.
 - `gosu`, an outdated Go build flagged by scanners, is replaced by `setpriv` from util-linux. The frontend ships only the `node` binary, without npm and its dependencies, and the unused `python3-pip` is gone.
 - yt-dlp 2026.08.19, and golang.org/x/net 0.62.0 and golang.org/x/crypto 0.59.0 in the API and worker.
-- In a Trivy 0.74.0 scan on 2026-11-17, this image had 513 vulnerabilities, none critical and none with an available fix, against 690 in the upstream 5.0.3 image (3 critical, 90 with a fix).
+- In a Trivy 0.76.2 scan on 2026-11-27, this image had 456 vulnerabilities, none critical and none with an available fix, against 710 in the upstream 5.0.3 image (3 critical, 98 with a fix).
 
 ---
 
