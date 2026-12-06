@@ -9,12 +9,13 @@ import classes from "./Player.module.css"
 import type { CSSProperties } from 'react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
+import { useMounted } from '@/app/hooks/useMounted';
 import { env } from 'next-runtime-env';
 import dayjs from 'dayjs';
 import { useLocale, useTranslations } from 'next-intl';
 import { ActionIcon, FloatingWindow } from '@mantine/core';
 import { IconPin, IconPinnedOff } from '@tabler/icons-react';
-import { escapeURL } from '@/app/util/util';
+import { mediaSrc } from '@/app/util/util';
 import { extractVideoNoteTimestamps } from '@/app/util/videoNotes';
 import { PlaybackStatus, useFetchPlaybackForVideo, useSetPlaybackProgressForVideo, useStartPlaybackForVideo, useUpdatePlaybackProgressForVideo } from '@/app/hooks/usePlayback';
 import { useAxiosPrivate } from '@/app/hooks/useAxios';
@@ -105,10 +106,15 @@ const AbsoluteTimePopup = ({ startedAt, currentTime }: { startedAt: string | Dat
 
 // Preset `usePlayer` hooks are typed, but TS resolves the selector state as
 // `unknown` under the repo toolchain; narrow at the selection site.
+// Absolute time only needs whole seconds, so render once per second.
+const selectWholeSecond = (state: unknown): number => {
+  const currentTime = (state as { currentTime?: number }).currentTime;
+  return typeof currentTime === 'number' && Number.isFinite(currentTime) ? Math.floor(currentTime) : 0;
+};
+
 const AbsoluteTimeDisplay = ({ startedAt }: { startedAt: string | Date }) => {
-  const currentTime = useVodPlayer((s) => (s as unknown as { currentTime: number }).currentTime);
-  const safeCurrentTime = typeof currentTime === 'number' && Number.isFinite(currentTime) ? currentTime : 0;
-  return <AbsoluteTimePopup startedAt={startedAt} currentTime={safeCurrentTime} />;
+  const currentSecond = useVodPlayer(selectWholeSecond);
+  return <AbsoluteTimePopup startedAt={startedAt} currentTime={currentSecond} />;
 };
 
 // A recording that fails to load may have just been archived: check now rather than at the page's next refresh
@@ -144,11 +150,7 @@ const VideoPlayer = ({ video, ref }: Params) => {
   // Last position and play state seen by the tick, carried over when the recording gives way to the archived video
   const lastPlayback = useRef<{ time: number; playing: boolean } | null>(null);
   const switchResume = useRef<{ time: number; playing: boolean } | null>(null);
-  const [mounted, setMounted] = useState(false);
-
-  useEffect(() => {
-    setMounted(true);
-  }, []);
+  const mounted = useMounted();
 
   const updatePlaybackProgressMutation = useUpdatePlaybackProgressForVideo()
   const setPlaybackProgressMutation = useSetPlaybackProgressForVideo()
@@ -201,9 +203,9 @@ const VideoPlayer = ({ video, ref }: Params) => {
   const videoSrc = useMemo(() => {
     // Allow for processing videos to be played via HLS from the temp directory if enabled
     if (isRecording) {
-      return `${(env('NEXT_PUBLIC_CDN_URL') ?? '')}${escapeURL(video.tmp_video_hls_path)}/${video.ext_stream_id || video.ext_id}-video.m3u8`;
+      return `${mediaSrc(video.tmp_video_hls_path)}/${video.ext_stream_id || video.ext_id}-video.m3u8`;
     }
-    return `${(env('NEXT_PUBLIC_CDN_URL') ?? '')}${escapeURL(video.video_path)}`;
+    return mediaSrc(video.video_path);
   }, [isRecording, video.tmp_video_hls_path, video.ext_stream_id, video.ext_id, video.video_path]);
 
   // A recording in progress plays like a regular video: from the start, with a duration that grows with the
@@ -215,7 +217,7 @@ const VideoPlayer = ({ video, ref }: Params) => {
 
   const videoPoster = useMemo(() => {
     if (video.thumbnail_path) {
-      return `${(env('NEXT_PUBLIC_CDN_URL') ?? '')}${escapeURL(video.thumbnail_path)}`;
+      return mediaSrc(video.thumbnail_path);
     }
     return "";
   }, [video.thumbnail_path]);
@@ -433,6 +435,22 @@ const VideoPlayer = ({ video, ref }: Params) => {
       clearInterval(ticketInterval);
     };
   }, [player, video.clip_vod_offset, video.type]);
+
+  // Pause on link clicks so player updates do not delay navigation.
+  useEffect(() => {
+    const pauseWhenLeavingPage = (event: MouseEvent) => {
+      if (event.defaultPrevented || event.button !== 0) return;
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      const anchor = event.target instanceof Element ? event.target.closest('a[href]') : null;
+      if (!(anchor instanceof HTMLAnchorElement)) return;
+      if ((anchor.target && anchor.target !== '_self') || anchor.hasAttribute('download')) return;
+      const url = new URL(anchor.href, window.location.href);
+      if (url.origin !== window.location.origin || url.pathname === window.location.pathname) return;
+      player.current?.pause();
+    };
+    document.addEventListener('click', pauseWhenLeavingPage, true);
+    return () => document.removeEventListener('click', pauseWhenLeavingPage, true);
+  }, [player]);
 
   const skinStyle = {
     '--media-accent-color': 'var(--mantine-color-violet-6)',

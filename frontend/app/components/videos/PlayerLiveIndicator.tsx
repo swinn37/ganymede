@@ -1,4 +1,5 @@
 import { selectPlayback, selectPlaybackRate, selectTime, usePlayer } from '@videojs/react';
+import { useEffect, useRef } from 'react';
 import { IconPlayerSkipForwardFilled } from '@tabler/icons-react';
 import { useTranslations } from 'next-intl';
 import classes from './PlayerLiveIndicator.module.css';
@@ -20,6 +21,22 @@ const VideoPlayerLiveIndicator = ({ onResetRate }: Props) => {
   const time = usePlayer(selectTime);
   const rate = usePlayer(selectPlaybackRate);
   const playback = usePlayer(selectPlayback);
+
+  // Faster or slower than real time at the edge, back to 1x as upstream's live player does, so playback
+  // neither keeps stalling nor falls behind; once per catch-up, as onResetRate expects one rate change.
+  const caughtUp = !!time && Number.isFinite(time.duration) && time.duration - time.currentTime <= LIVE_EDGE_OFFSET;
+  const offPace = !!rate && rate.playbackRate !== 1;
+  const reset = useRef(false);
+  useEffect(() => {
+    if (!caughtUp || !offPace) {
+      reset.current = false;
+      return;
+    }
+    if (reset.current || !rate) return;
+    reset.current = true;
+    onResetRate();
+    rate.setPlaybackRate(1);
+  }, [caughtUp, offPace, rate, onResetRate]);
 
   if (!time || !time.duration || !Number.isFinite(time.duration)) return null;
   const end = time.duration;

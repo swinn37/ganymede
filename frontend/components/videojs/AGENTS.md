@@ -45,7 +45,19 @@ An upstream refresh must retain or deliberately reimplement all of these:
    - `PlayerTheaterModeIcon.tsx`, `PlayerAbsoluteTimeIcon.tsx`, and
      `PlayerHideChatIcon.tsx` use the local `Button` and `ButtonTooltip`
      primitives. Keep their accessible labels and `aria-pressed` state.
-4. Fork player additions:
+4. Seek bar keyboard steps:
+   - `ui/time-slider.tsx` defaults `step` to 10 seconds and `largeStep` to
+     60 seconds.
+5. Live archive timeline, seeking and speed (DVR):
+   - `live-video/layout/controls.tsx` renders the current time, `TimeSlider`,
+     center seek buttons, and the settings menu.
+   - `live-video/behaviors/live-playback-hotkeys.tsx` and
+     `live-video/behaviors/gestures.tsx` add seeking and speed input.
+   - `live-video/display/status-indicators.tsx` renders the `SeekIndicator`.
+   - `live-video/skin.css` contains the timeline and center seek styles.
+   - `frontend/app/components/videos/livePlayer.ts` adds
+     `playbackRateFeature`; `Player.tsx` resets playback to 1x at the live edge.
+6. Fork player additions:
    - `ui/playback-rate-menu.tsx` defines `PLAYBACK_RATES` (0.25x to 2.5x;
      Video.js's own list stops at 2x and cannot be configured), the speed
      button that `video/layout/controls.tsx` renders before the settings menu,
@@ -69,7 +81,7 @@ An upstream refresh must retain or deliberately reimplement all of these:
    - `PlayerControlsTiming.tsx`, rendered as a skin child by `Player.tsx`,
      hides the controls sooner and keeps them while the pointer rests on them.
    - `Player.tsx` plays recordings in progress with the VOD skin, so
-     `live-video/` is currently unused.
+     `live-video/`, with the DVR additions of item 5, is currently unused.
 
 Do not restore the entire pre-update directory after refreshing it. Doing so
 would silently discard upstream fixes. Merge the small customizations above

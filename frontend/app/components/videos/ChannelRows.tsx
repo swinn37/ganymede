@@ -2,7 +2,7 @@ import { Anchor, Avatar, Box, Group, Text, Title } from "@mantine/core";
 import { Carousel } from "@mantine/carousel";
 import { useInViewport } from "@mantine/hooks";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { env } from "next-runtime-env";
 import { Channel, useFetchChannels } from "@/app/hooks/useChannels";
@@ -67,10 +67,7 @@ const ChannelRow = ({ channel, videoTypes, order }: RowFilters & { channel: Chan
 const LazyChannelRow = (props: RowFilters & { channel: Channel }) => {
   const { ref, inViewport } = useInViewport();
   const [seen, setSeen] = useState(false);
-
-  useEffect(() => {
-    if (inViewport) setSeen(true);
-  }, [inViewport]);
+  if (inViewport && !seen) setSeen(true);
 
   return (
     <div ref={ref} style={{ minHeight: seen ? undefined : ROW_PLACEHOLDER_HEIGHT }}>

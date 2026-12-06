@@ -2,9 +2,8 @@
 import ArchiveStatusBadge from "./ArchiveStatusBadge";
 import { ArchiveStatus } from "@/app/util/archiveStatus";
 import { useGetVideoByExternalId, Video } from "@/app/hooks/useVideos";
-import { durationToTime, escapeURL, formatBytes } from "@/app/util/util";
+import { durationToTime, formatBytes, mediaSrc } from "@/app/util/util";
 import { Avatar, Box, Divider, Tooltip, Text, Group, Badge, Button, rem } from "@mantine/core";
-import { env } from "next-runtime-env";
 import classes from "./TitleBar.module.css";
 import { IconCalendarEvent, IconDatabase, IconHourglass, IconLock, IconNotes, IconUser, IconUsers } from "@tabler/icons-react";
 import { useEffect, useState } from "react";
@@ -69,7 +68,7 @@ const VideoTitleBar = ({ video, playerRef, onEditNotes }: Params) => {
         <Avatar
           component={Link}
           href={`/channels/${video.edges.channel.name}`}
-          src={`${(env('NEXT_PUBLIC_CDN_URL') ?? '')}${escapeURL(video.edges.channel.image_path)}`}
+          src={mediaSrc(video.edges.channel.image_path)}
           radius="xl"
           alt={video.edges.channel.display_name}
           mr={10}

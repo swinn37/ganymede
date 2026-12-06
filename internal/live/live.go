@@ -459,37 +459,13 @@ OUTER:
 					}
 				}
 
-				// Only queued or running captures prevent a new recording; finalization may overlap.
-				queueItems, err := s.Store.Client.Queue.Query().Where(entQueue.HasVodWith(
-					entVod.HasChannelWith(channel.ID(lwc.Edges.Channel.ID)),
-					entVod.PlatformEQ(utils.PlatformTwitch),
-					entVod.StatusIn(utils.ArchiveQueued, utils.ArchiveRunning),
-				)).WithVod().All(ctx)
+				startArchive, err := s.shouldStartLiveArchive(ctx, lwc, stream)
 				if err != nil {
-					log.Error().Err(err).Msg("error getting queue items")
+					log.Error().Err(err).Msg("error checking if stream should be archived")
+					continue OUTER
 				}
-				for _, queueItem := range queueItems {
-					// A capture resumed after a stream drop keeps its video when the stream returns under a new ID
-					resuming := reconnectEnabled() && queueItem.LiveArchive && queueItem.TaskVideoDownload == utils.Running
-					if queueItem.Edges.Vod.ExtStreamID == stream.ID || resuming {
-						log.Debug().Msgf("%s is already being archived", lwc.Edges.Channel.Name)
-						continue OUTER
-					}
-				}
-
-				// Check if the stream is really live or if the API is just slow to update (GH#760)
-				// This is behind an experimental flag
-				if config.Get().Experimental.BetterLiveStreamDetectionAndCleanup {
-					log.Debug().Msgf("checking if %s is really live", lwc.Edges.Channel.Name)
-					isLive, err := s.PlatformTwitch.CheckIfStreamIsLive(ctx, lwc.Edges.Channel.Name)
-					if err != nil {
-						log.Error().Err(err).Msg("error checking if stream is live")
-						continue OUTER
-					}
-					if !isLive {
-						log.Info().Msgf("%s is not live, skipping archiving", lwc.Edges.Channel.Name)
-						continue OUTER
-					}
+				if !startArchive {
+					continue OUTER
 				}
 
 				// Archive stream
@@ -501,6 +477,10 @@ OUTER:
 				})
 				if errors.Is(err, archive.ErrActiveLiveArchive) {
 					log.Debug().Str("stream_id", stream.ID).Msg("stream already has an active archive")
+					continue OUTER
+				}
+				if errors.Is(err, archive.ErrTempDirLowSpace) {
+					log.Warn().Err(err).Str("channel", lwc.Edges.Channel.Name).Msg("temp directory low on space; skipping new live archive")
 					continue OUTER
 				}
 				if err != nil {
@@ -572,8 +552,24 @@ func channelInLiveStreamInfo(a string, list []platform.LiveStreamInfo) platform.
 	return platform.LiveStreamInfo{}
 }
 
-func reconnectEnabled() bool {
-	return config.Get().Livestream.ReconnectGraceMinutes > 0
+// reconnectEnabled reports whether a dropped stream is resumed in the same video. A variable so
+// tests can turn it on without a config file.
+var reconnectEnabled = func() bool {
+	cfg := config.Get()
+	return cfg != nil && cfg.Livestream.ReconnectGraceMinutes > 0
+}
+
+// hasResumableCapture reports whether, with stream reconnects enabled, a live capture of the channel
+// is running: it waits for its stream to return and records it in the same video.
+func (s *Service) hasResumableCapture(ctx context.Context, channelID uuid.UUID) (bool, error) {
+	if !reconnectEnabled() {
+		return false, nil
+	}
+	return s.Store.Client.Queue.Query().Where(
+		entQueue.LiveArchive(true),
+		entQueue.TaskVideoDownloadEQ(utils.Running),
+		entQueue.HasVodWith(entVod.HasChannelWith(channel.ID(channelID)), entVod.PlatformEQ(utils.PlatformTwitch)),
+	).Exist(ctx)
 }
 
 // liveArchiveVideo returns the video archiving a live stream, with its queue. With stream
@@ -588,6 +584,83 @@ func (s *Service) liveArchiveVideo(ctx context.Context, stream platform.LiveStre
 		entVod.HasChannelWith(channel.ID(channelID)),
 		entVod.HasQueueWith(entQueue.LiveArchive(true), entQueue.TaskVideoDownloadEQ(utils.Running)),
 	).WithChannel().WithQueue().Order(ent.Desc(entVod.FieldCreatedAt)).First(ctx)
+}
+
+// shouldStartLiveArchive reports whether the automatic check should start a capture.
+func (s *Service) shouldStartLiveArchive(ctx context.Context, lwc *ent.Live, stream platform.LiveStreamInfo) (bool, error) {
+	// A capture waiting for its stream to return after a drop takes it back in the same video,
+	// also when the stream returns under a new ID
+	resuming, err := s.hasResumableCapture(ctx, lwc.Edges.Channel.ID)
+	if err != nil {
+		return false, fmt.Errorf("check resumable live captures: %w", err)
+	}
+	if resuming {
+		log.Debug().Msgf("%s is already being archived", lwc.Edges.Channel.Name)
+		return false, nil
+	}
+	archives, err := s.streamArchives(ctx, lwc.Edges.Channel.ID, utils.PlatformTwitch, stream.ID)
+	if err != nil {
+		return false, fmt.Errorf("check existing stream archives: %w", err)
+	}
+	if len(archives) > 0 {
+		if hasActiveCapture(archives) {
+			log.Debug().Msgf("%s is already being archived", lwc.Edges.Channel.Name)
+			return false, nil
+		}
+		streamIsLive, err := s.PlatformTwitch.CheckIfStreamIsLive(ctx, lwc.Edges.Channel.Name)
+		if err != nil {
+			return false, fmt.Errorf("check if stream is live: %w", err)
+		}
+		if !shouldResumeArchive(archives, streamIsLive) {
+			log.Info().Msgf("%s is not live, skipping archiving", lwc.Edges.Channel.Name)
+			return false, nil
+		}
+		return true, nil
+	}
+
+	// Check if the stream is really live or if the API is just slow to update (GH#760).
+	if config.Get().Experimental.BetterLiveStreamDetectionAndCleanup {
+		log.Debug().Msgf("checking if %s is really live", lwc.Edges.Channel.Name)
+		isLive, err := s.PlatformTwitch.CheckIfStreamIsLive(ctx, lwc.Edges.Channel.Name)
+		if err != nil {
+			return false, fmt.Errorf("check if stream is live: %w", err)
+		}
+		if !isLive {
+			log.Info().Msgf("%s is not live, skipping archiving", lwc.Edges.Channel.Name)
+			return false, nil
+		}
+	}
+
+	return true, nil
+}
+
+// streamArchives returns every archive for the stream, in any state.
+func (s *Service) streamArchives(ctx context.Context, channelID uuid.UUID, videoPlatform utils.VideoPlatform, streamID string) ([]*ent.Vod, error) {
+	if streamID == "" {
+		return nil, nil
+	}
+	return s.Store.Client.Vod.Query().Where(
+		entVod.HasChannelWith(channel.ID(channelID)),
+		entVod.PlatformEQ(videoPlatform),
+		entVod.ExtStreamID(streamID),
+	).All(ctx)
+}
+
+// hasActiveCapture reports whether a capture is queued or running.
+func hasActiveCapture(archives []*ent.Vod) bool {
+	for _, archive := range archives {
+		if archive.Status == utils.ArchiveQueued || archive.Status == utils.ArchiveRunning {
+			return true
+		}
+	}
+	return false
+}
+
+// shouldResumeArchive reports whether a stopped archive should be followed by
+// another capture. The stream is checked separately so an outage can resume
+// while a stale live status after the stream ended does not.
+func shouldResumeArchive(archives []*ent.Vod, streamLive bool) bool {
+	return len(archives) > 0 && !hasActiveCapture(archives) && streamLive
 }
 
 // updateLiveStreamArchiveChapter updates the last chapter of a live stream archive if the category has changed.

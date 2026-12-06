@@ -54,18 +54,23 @@ const TwitchLoginModalContent = ({ onAuthorized, onClose }: Props) => {
     );
   };
 
-  const start = () => {
-    closePopup();
-    setFailed(false);
-    setLogin(undefined);
+  const requestCode = () => {
     startMutation.mutate(axiosPrivate, {
       onSuccess: setLogin,
       onError: () => setFailed(true),
     });
   };
 
+  // A new code replaces the failed or expired one
+  const start = () => {
+    closePopup();
+    setFailed(false);
+    setLogin(undefined);
+    requestCode();
+  };
+
   useEffect(() => {
-    start();
+    requestCode();
     return closePopup;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
