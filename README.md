@@ -15,7 +15,7 @@
 
 ## Fork changes
 
-This is a fork of [Zibbp/ganymede](https://github.com/Zibbp/ganymede), based on its main branch (v5.1.0 and later). It adds the changes below; everything else follows upstream. The image is published as `ghcr.io/swinn37/ganymede:fork-v5`.
+This is a fork of [Zibbp/ganymede](https://github.com/Zibbp/ganymede), based on its main branch (v5.1.1 and later). It adds the changes below; everything else follows upstream. The image is published as `ghcr.io/swinn37/ganymede:fork-v5`.
 
 ### Live archives resumed after a stream drop, in parts
 
@@ -72,7 +72,8 @@ Limitations: without parts or *Save as HLS*, the runs are exported into a single
 
 - Runs on Debian 13 (trixie) instead of Debian 12, with the security updates published since the base image applied at build time.
 - `gosu`, an outdated Go build flagged by scanners, is replaced by `setpriv` from util-linux. The frontend ships only the `node` binary, without npm and its dependencies, and the unused `python3-pip` is gone.
-- In a Trivy 0.76.2 scan on 2026-12-06, this image had 434 vulnerabilities, none critical and none with an available fix, against 737 in the upstream 5.1.0 image (4 critical, 121 with a fix).
+- golang.org/x/net 0.64.0 and golang.org/x/crypto 0.60.0 in the API and worker.
+- In a Trivy 0.76.2 scan on 2026-12-11, this image had 454 vulnerabilities, none critical and none with an available fix, against 766 in the upstream 5.1.1 image (4 critical, 172 with a fix).
 
 ---
 
